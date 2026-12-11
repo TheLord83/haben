@@ -18,17 +18,20 @@ import { useAction } from "../../lib/use-action.ts";
 import { reversePauschaleFn } from "../../server/functions/pauschalen.ts";
 import { ConfirmDialog } from "../../components/ConfirmDialog.tsx";
 import { PauschaleStatus } from "../../components/PauschaleStatus.tsx";
-import { type Data, MAHLZEIT_LABEL } from "./-pauschalen-formulare.tsx";
+import type { Data } from "./-pauschalen-formulare.tsx";
 import { menueGruppe } from "../../lib/menue-gruppe.ts";
 
 export type Entry = Data["entries"][number];
+
+// Frühere Buchungen behalten ihre Angaben und Beträge; neue Unternehmersätze werden nicht um Mahlzeiten gekürzt.
+const MAHLZEIT_LABEL = { fruehstueck: "Frühstück", mittag: "Mittagessen", abend: "Abendessen" } as const;
 
 /** Homeoffice und Wege zur Betriebsstätte gelten für einen Monat, die anderen Pauschalen für einen Tag */
 export const monatlich = (art: string) => art === "homeoffice" || art === "entfernung";
 
 /** Ohne Jahr in der Liste unter der Überschrift mit dem Jahr, mit Jahr im Storno-Dialog */
 export function pauschaleDatum(e: { art: string; date: string }, mitJahr = false): string {
-  // Die Jahrespauschale gilt fuer ein Jahr, nicht fuer einen Tag: weder Monat noch Tagesdatum ergeben hier Sinn (#2391)
+  // Die Jahrespauschale gilt für ein Jahr, nicht für einen Tag: weder Monat noch Tagesdatum ergeben hier Sinn (#2391)
   if (e.art === "arbeitszimmer") {
     return new Intl.DateTimeFormat("de-DE", { year: "numeric", timeZone: "UTC" }).format(new Date(`${e.date}T00:00:00Z`));
   }
@@ -59,9 +62,8 @@ export function detailText(entry: Entry): string {
   const d = entry.details;
   if (entry.art === "homeoffice") return `${d.tage} Tag${d.tage === 1 ? "" : "e"}`;
   if (entry.art === "entfernung") return `${d.tage} Tag${d.tage === 1 ? "" : "e"} × ${d.km} km einfache Entfernung`;
-  // Ohne eigenen Zweig faellt die Jahresart in den Verpflegungszweig und rendert REISETAG_LABEL[undefined]
+  // Ohne eigenen Zweig fällt die Jahresart in den Verpflegungszweig und rendert REISETAG_LABEL[undefined]
   if (entry.art === "arbeitszimmer") {
-    // Aeltere Buchungen speichern nur die Anzahl, neue die Monate. Die Zahl bleibt lesbar, die Monate sagen mehr.
     const monate = pauschaleMonateAusDetails(d);
     return `${monate.length} Monat${monate.length === 1 ? "" : "e"} mit Mittelpunkt`;
   }
@@ -71,7 +73,7 @@ export function detailText(entry: Entry): string {
     return `${new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(gesamt)} km${d.hinUndZurueck ? " (hin und zurück)" : ""} · ${fahrzeugLabel(land.kilometergeld, String(d.fahrzeug))}`;
   }
   const gestellt = (Object.keys(MAHLZEIT_LABEL) as (keyof typeof MAHLZEIT_LABEL)[]).filter((k) => d[k]).map((k) => MAHLZEIT_LABEL[k]);
-  return `${REISETAG_LABEL[d.tag as Reisetag]}${gestellt.length ? ` · gestellt: ${gestellt.join(", ")}` : ""}`;
+  return `${REISETAG_LABEL[d.tag as Reisetag]}${d.ausland ? ` · ${d.ausland}` : ""}${gestellt.length ? ` · gestellt: ${gestellt.join(", ")}` : ""}`;
 }
 
 /** GmbH und UG: keine Pauschalen; Auslagen des Gesellschafters gehen mit Beleg auf das Verrechnungskonto */

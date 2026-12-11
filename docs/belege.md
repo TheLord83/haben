@@ -15,6 +15,8 @@ Unter **Belege** legst du Eingangsrechnungen und Quittungen ab. E-Rechnungen lie
 
 Der Beleg steht neben dem Formular, wenn das Fenster breit genug ist; sonst öffnet ihn **Vorschau** im Seitenkopf, am Handy **Beleg** in der Leiste unten. **Öffnen** zeigt das Original im eigenen Tab, zum Drucken und Durchsuchen. Lädt eine PDF-Seite nicht, kannst du sie auf dem Blatt mit **Erneut versuchen** neu laden. Text in einem PDF lässt sich markieren und kopieren; ein Scan oder Foto hat keinen Text, Haben erkennt dort keinen (keine OCR).
 
+Ein angeklicktes Wort trägt Haben in ein Feld des Formulars: Unter der Vorschau wählst du in **Wort übernehmen in** das Feld (**Lieferant**, Nummer, Datum, Gesamt oder die Steuer eines Satzes), eine Zeile darunter sagt, ob es gepasst hat. Das geht, solange der Beleg bearbeitet werden darf; die Steuerberatung und gebuchte Belege sehen keine Wahl.
+
 ### Werte im Beleg finden
 
 Haben umrahmt im PDF jeden gespeicherten Wert, den es dort findet: Lieferant, Rechnungsnummer, Belegdatum, Leistung, Fällig am, USt-IdNr., die Positionen mit Beschreibung und Betrag, die Steuer je Satz und das Gesamt. Box und Feld tragen dieselbe Nummer.
@@ -392,7 +394,7 @@ Nutzt du einen Raum deiner Wohnung betrieblich, etwa als Lager oder Werkstatt, t
 
 Der betriebliche Anteil wird auf zwei Nachkommastellen aufgerundet, privat ist der Rest. Das ist eine Festlegung von Haben, keine gesetzliche Regel. Die Entnahme rechnet Haben daraus wie bei einem Satz und zeigt sie nur an. Gespeichert werden beide Flächen, wieder geöffnet steht die Zeile mit ihnen da. **Position hinzufügen** übernimmt die Flächen der vorigen Position. Das Kreuz entfernt die Zeile.
 
-Ein häusliches Arbeitszimmer ([§ 4 Abs. 5 Satz 1 Nr. 6b EStG](https://www.gesetze-im-internet.de/estg/__4.html)) gehört in der Anlage EÜR nicht zur Miete, sondern „ausschließlich“ in die eigene Zeile des Arbeitszimmers ([Anleitung zur Anlage EÜR 2025](https://www.elster.de/eportal/helpGlobal?themaGlobal=help_euer_ufa_77_2025), Zeilen 39 bis 42). Diese Zeile kennt Haben noch nicht ([Anlage EÜR](jahreserklaerung.md#anlage-eür), geplant in [#2391](https://github.com/Speicherstadt/haben/issues/2391)): Gebucht als Miete für Geschäftsräume stünde der betriebliche Teil in der Zeile der Miete. Für die Tagespauschale (Nr. 6c) brauchst du keine Fläche.
+Ein häusliches Arbeitszimmer ([§ 4 Abs. 5 Satz 1 Nr. 6b EStG](https://www.gesetze-im-internet.de/estg/__4.html)) gehört in der Anlage EÜR nicht zur Miete, sondern „ausschließlich“ in die eigene Zeile des Arbeitszimmers ([Anleitung zur Anlage EÜR 2025](https://www.elster.de/eportal/helpGlobal?themaGlobal=help_euer_ufa_77_2025), Zeilen 39 bis 42). Dorthin bringt ihn die Kategorie **Häusliches Arbeitszimmer (abziehbarer Anteil)** ([Anlage EÜR](jahreserklaerung.md#anlage-eür)). Den Privatanteil nach Fläche gibt es für sie noch nicht ([#2853](https://github.com/Speicherstadt/haben/issues/2853)); bei **Miete für Geschäftsräume** stünde der betriebliche Teil in der Zeile der Miete. Lege den Anteil des Arbeitszimmers deshalb als eigene Position mit dieser Kategorie an. Hast du für das Jahr die [Jahrespauschale](pauschalen.md#arbeitszimmer-jahrespauschale) gebucht, gehören die Belege nicht zusätzlich dorthin. Für die Tagespauschale (Nr. 6c) brauchst du keine Fläche.
 
 ## Buchen
 

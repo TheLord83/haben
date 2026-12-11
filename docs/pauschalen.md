@@ -40,12 +40,12 @@ Halte fest, wann du wo warst, zum Beispiel im Kalender oder in einer Fahrtenlist
 
 - Du wählst die Monate mit Mittelpunkt einzeln aus, nicht Tage: Die Pauschale gilt fürs Jahr und wird einmal gebucht. Bei 12 Monaten sind es 1.260 €, bei 11 Monaten 1.155 €. Die Monate selbst sind nötig, weil sie bestimmen, für welchen Zeitraum die Tagespauschale ausfällt.
 - Konto: SKR03 4288, SKR04 6348 („Aufwendungen für ein häusliches Arbeitszimmer (abziehbarer Anteil)“).
-- Anlage EÜR: Zeile „Aufwendungen für ein häusliches Arbeitszimmer“ (Kennzahl E6003101). Für 2023 gilt der Altfall: Der Vordruck hatte kein eigenes Feld für die Tagespauschale, deshalb trägt E6003101 dort das Arbeitszimmer und ohne Arbeitszimmer die Tagespauschale.
+- Anlage EÜR: Zeile „Aufwendungen für ein häusliches Arbeitszimmer“ (Kennzahl E6003101). Für 2023 gilt der Altfall: Der Vordruck hatte kein eigenes Feld für die Tagespauschale, deshalb trägt E6003101 dort das Arbeitszimmer und, was von der Tagespauschale nach dem Ausschluss bleibt.
 - Wer die tatsächlichen Kosten ansetzt, nimmt diese Pauschale nicht: Nr. 6b Satz 3 stellt beides gegeneinander.
 
 Arbeitszimmer und Homeoffice-Tagespauschale schließen sich aus, aber nur für dieselben Monate: Nr. 6c Satz 3 EStG sagt „soweit". Das BMF-Schreiben vom 15.8.2023 grenzt den Ausschluss in Rn. 39 auf die Zeiträume ab, für die Nr. 6b abgezogen wird, und rechnet in Rn. 21 vor (7/12 = 735 € zuzüglich Tagespauschale für die übrigen Monate). Beides darf gebucht sein; in die Anlage EÜR geht das Arbeitszimmer, und von der Tagespauschale fallen nur die Monate weg, in denen du den Mittelpunkt hattest. Die übrigen Monate bleiben. Die Jahreserklärung nennt dir die betroffenen Monate und den Betrag.
 
-Wer die tatsächlichen Kosten auf der Kategorie bucht und zusätzlich die Jahrespauschale, zählt seine Kosten doppelt: Nr. 6b Satz 3 stellt die Pauschale an die Stelle der Aufwendungen. Die Anlage EÜR trägt die Aufwendungen in diesem Fall in Zeile 65 in der Spalte „nicht abziehbar" ein; für das Arbeitszimmer führt Haben diese Spalte nicht und weist dich in der Jahreserklärung darauf hin.
+Tatsächliche Kosten auf der Kategorie Arbeitszimmer und die Jahrespauschale im selben Jahr gehen nicht zusammen: Nr. 6b Satz 3 gibt die Pauschale nur anstelle der Aufwendungen, und die Anleitung zur Anlage EÜR (Zeile 65) führt die Aufwendungen dann als nicht abziehbar. Diesen Ausweis kann Haben noch nicht; die Jahreserklärung sperrt deshalb die Übermittlung, bis du eine der beiden Buchungen aufhebst.
 
 ## Fahrten mit dem Privatfahrzeug
 
@@ -74,19 +74,35 @@ Auf Geschäftsreisen im Inland gilt nach § 9 Abs. 4a EStG je Reisetag:
 | An- oder Abreisetag einer Reise mit Übernachtung | 14 € | 12 € |
 | voller Tag, 24 Stunden unterwegs | 28 € | 24 € |
 
-Hat der Kunde oder das Hotel eine Mahlzeit gestellt, kürzt Haben vom Satz für 24 Stunden:
-
-| Mahlzeit | Kürzung | ab 2020 |
-|---|---|---|
-| Frühstück | 20 % | 5,60 € |
-| Mittagessen | 40 % | 11,20 € |
-| Abendessen | 40 % | 11,20 € |
+Gestellte Mahlzeiten kürzen die Verpflegungspauschale im Einzelunternehmen nicht ([BMF-Schreiben vom 23. Dezember 2014, Rn. 12](https://esth.bundesfinanzministerium.de/esth/2025/B-Anhaenge/Anhang-16/XVII/inhalt.html)). Die Kürzung um 20 % bzw. 40 % gilt für Arbeitnehmer, nicht für diese Betriebsausgaben.
 
 - Du trägst eine Zeile je Reisetag ein.
 - Am selben Ort gibt es die Pauschale nur in den ersten drei Monaten.
-- Auslandssätze kennt Haben noch nicht.
 - Konto: SKR03 4674, SKR04 6674.
 - Anlage EÜR: „Verpflegungsmehraufwendungen“ unter den beschränkt abziehbaren Betriebsausgaben (E6005002).
+
+### Im Ausland
+
+Im Ausland gelten je Land, für manche Städte eigene Sätze, die das Bundesfinanzministerium jedes Jahr bekannt macht (BMF-Schreiben „Steuerliche Behandlung von Reisekosten und Reisekostenvergütungen bei betrieblich und beruflich veranlassten Auslandsreisen“, § 9 Abs. 4a Satz 5 EStG). Unter **Land** suchst du das Land oder die Stadt, etwa „Bern“; Haben nimmt die Sätze aus dem Schreiben des Jahres. Ohne Wahl gilt das Inland.
+
+| Beispiel 2026 | voller Tag | An- oder Abreisetag, eintägig mehr als 8 Stunden |
+|---|---|---|
+| Schweiz – Bern | 82 € | 55 € |
+| Schweiz – Genf | 70 € | 47 € |
+| Schweiz – im Übrigen | 70 € | 47 € |
+
+Welches Land für einen Tag zählt, regelt das Schreiben:
+
+- Anreise ins Ausland oder zurück ohne Arbeit: der Ort, den du vor 24 Uhr Ortszeit erreichst.
+- Abreisetag und eintägige Reise ins Ausland: der letzte Ort, an dem du gearbeitet hast.
+- Zwischentage: in der Regel der Ort, den du vor 24 Uhr Ortszeit erreichst.
+- Ein Land, das nicht in der Liste steht: der Satz für Luxemburg; Übersee- und Außengebiete: der Satz des Mutterlands. Die Sätze der Philippinen gelten auch für Mikronesien, die von Trinidad und Tobago auch für Antigua und Barbuda, Dominica, Grenada, Guyana, St. Kitts und Nevis, St. Lucia, St. Vincent und die Grenadinen sowie Suriname.
+
+An der Pauschale stehen Land und Fundstelle des Schreibens. Haben kennt die Schreiben ab 2020; für 2022 gelten nach dem BMF-Schreiben vom 27. September 2021 die Sätze von 2021. Für ein Jahr ohne Schreiben in Haben bietet das Feld nur das Inland an.
+
+Die Übernachtungspauschalen aus demselben Schreiben gelten nur, wenn ein Arbeitgeber erstattet. Als Selbständiger setzt du die tatsächlichen Kosten an (R 4.12 Abs. 2 und 3 EStR): Die Hotelrechnung buchst du als [Beleg](belege.md). Enthält der Gesamtpreis Verpflegung ohne gesonderten Preis, kürzt du die Übernachtungs- und Reisenebenkosten um 20 % des vollen Verpflegungssatzes für Frühstück bzw. 40 % für Mittag- oder Abendessen ([BMF-Schreiben vom 23. Dezember 2014, Rn. 11](https://esth.bundesfinanzministerium.de/esth/2025/B-Anhaenge/Anhang-16/XVII/inhalt.html)). Die Verpflegungspauschale bleibt davon unberührt.
+
+Früher mit Mahlzeitenkürzung gebuchte Pauschalen bleiben unverändert. Eine falsche Buchung kannst du stornieren und neu eintragen.
 
 ## Wege zwischen Wohnung und Betriebsstätte
 
