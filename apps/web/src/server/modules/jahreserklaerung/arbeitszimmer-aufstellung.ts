@@ -19,14 +19,14 @@ import { euerYear } from "./annual.ts";
  * Jahresaufstellung des häuslichen Arbeitszimmers (#2934, Plan Fassung 2): der Abruf an der Anlage EÜR.
  *
  * Die Beträge kommen je Buchungszeile aus dem Journal (`journal_lines`), dort stimmt das Vorzeichen auch bei einem Storno;
- * das Journal führt je Steuersatz eine eigene Aufwandszeile (document-posting.ts), deshalb hängen Netto, Steuer und der
- * private Anteil am Satz der Zeile und nicht am ganzen Beleg. Eine Pauschalenbuchung auf demselben Konto (4288/6348) zählt
- * nicht als Aufwand, sondern ist der andere Weg. Fläche und
- * Bezeichnung stehen in `document_splits`: Die Entnahme einer Position trägt `allocation` und verweist über `parent_id`
- * auf ihre Ausgangsposition (docs/adr/positionen-allocation.md). Zeiträume kommen aus `details.monate` der gebuchten
- * Pauschale, ohne Buchung gilt „Jahr“ (#2934, Empfehlung 2). Nachgerechnet wird nichts: Die Zeilen sind die gebuchten
- * Beträge, die Pauschale ist die gebuchte, und der Abgleich gegen `figures.arbeitszimmer` steht als Hinweis auf dem Blatt,
- * wenn er nicht aufgeht.
+ * das Journal führt je Konto, Steuerschlüssel und Kostenstelle eine eigene Aufwandszeile (sammleAufwandszeilen,
+ * document-split.ts), deshalb hängen Netto, Steuer und der private Anteil an dieser Zeile — nicht am Steuersatz und nicht
+ * am ganzen Beleg. Eine Pauschalenbuchung auf demselben Konto (4288/6348) zählt nicht als Aufwand, sondern ist der andere
+ * Weg. Fläche und Bezeichnung stehen in `document_splits`: Die Entnahme einer Position trägt `allocation` und verweist
+ * über `parent_id` auf ihre Ausgangsposition (docs/adr/positionen-allocation.md). Zeiträume kommen aus `details.monate`
+ * der gebuchten Pauschale, ohne Buchung gilt „Jahr“ (#2934, Empfehlung 2). Nachgerechnet wird nichts: Die Zeilen sind
+ * die gebuchten Beträge, die Pauschale ist die gebuchte, und der Abgleich gegen `figures.arbeitszimmer` steht als Hinweis
+ * auf dem Blatt, wenn er nicht aufgeht.
  */
 
 /** Die Konten des häuslichen Arbeitszimmers, SKR03 und SKR04 (kontenplan.ts); ein Jahr ist in einem Kontenrahmen gebucht */
@@ -42,15 +42,31 @@ interface Betraege {
   privat: number;
 }
 
+/** Eine Aufwandszeile, wie das Journal sie bildet: Steuersatz (Basispunkte) und Kostenstelle */
+interface Gruppe extends Betraege {
+  satz: number;
+  kost1: string | null;
+  kost2: string | null;
+}
+
+/** Eine Zeile des Journals, soweit sie den Betrag ihres Belegs bestimmt */
+interface Journalzeile {
+  taxCode: string | null;
+  kost1: string | null;
+  kost2: string | null;
+  /** Betrag der Zeile auf dem Konto (Soll minus Haben), mit dem Vorzeichen der Buchung */
+  betrieblich: number;
+}
+
 interface Beleg {
   supplierName: string;
   invoiceNumber: string;
   /** Bezeichnung aus der ersten Position mit Text */
   beschreibung: string;
   flaeche: AufstellungKostenzeile["flaeche"];
-  /** Je Steuersatz (Basispunkte) Netto, Steuer und Entnahme seiner Positionen */
-  jeSatz: Map<number, Betraege>;
-  /** Alle Sätze zusammen: Die Beträge eines Belegs, der in einer einzigen Buchungszeile steht */
+  /** Eine Gruppe je Aufwandszeile: Satz und Kostenstelle mit Netto, Steuer und Entnahme ihrer Positionen */
+  gruppen: Gruppe[];
+  /** Alle Gruppen zusammen: Die Beträge eines Belegs, der in einer einzigen Buchungszeile steht */
   ganz: Betraege;
 }
 
@@ -97,42 +113,56 @@ async function belege(ids: readonly string[], q: Db | Tx): Promise<Map<string, B
       tax: s.tax,
       parentId: s.parentId,
       allocation: s.allocation,
+      kost1Id: s.kost1Id,
+      kost2Id: s.kost2Id,
     })
     .from(s)
     .where(inArray(s.documentId, [...ids]));
+  // Die Kostenstelle steht am Journal als Kennung (code), an der Position als Verweis; sie gehört zum Schlüssel der Zeile
+  const k = schema.costCenters;
+  const stellen = [...new Set(zeilen.flatMap((z) => [z.kost1Id, z.kost2Id].filter((id): id is string => id != null)))];
+  const kennungen = new Map(
+    (stellen.length === 0 ? [] : await q.select({ id: k.id, code: k.code }).from(k).where(inArray(k.id, stellen))).map((c) => [c.id, c.code]),
+  );
   for (const doc of docs) {
     const positionen = zeilen.filter((z) => z.documentId === doc.id && z.category === "arbeitszimmer");
     if (positionen.length === 0) continue;
     const entnahmen = zeilen.filter((z) => z.parentId !== null && positionen.some((p) => p.id === z.parentId) && z.allocation !== null);
     // Eine Fläche je Beleg: Zwei Räume an einem Beleg lassen sich nicht auf eine Zeile zurückführen
     const flaechen = [...new Set(entnahmen.map((z) => JSON.stringify(z.allocation)))];
-    const jeSatz = new Map<number, Betraege>();
-    const betraege = (satz: number): Betraege => {
-      const vorhanden = jeSatz.get(satz);
+    const gruppen = new Map<string, Gruppe>();
+    const gruppe = (satz: number, kost1Id: string | null, kost2Id: string | null): Gruppe => {
+      const kost1 = kost1Id === null ? null : (kennungen.get(kost1Id) ?? null);
+      const kost2 = kost2Id === null ? null : (kennungen.get(kost2Id) ?? null);
+      const key = JSON.stringify([satz, kost1, kost2]);
+      const vorhanden = gruppen.get(key);
       if (vorhanden) return vorhanden;
-      const neu = { netto: 0, steuer: 0, privat: 0 };
-      jeSatz.set(satz, neu);
+      const neu = { satz, kost1, kost2, netto: 0, steuer: 0, privat: 0 };
+      gruppen.set(key, neu);
       return neu;
     };
     for (const p of positionen) {
-      const b = betraege(p.taxRate);
-      b.netto += p.net;
-      b.steuer += p.tax;
+      const g = gruppe(p.taxRate, p.kost1Id, p.kost2Id);
+      g.netto += p.net;
+      g.steuer += p.tax;
     }
-    // Die Entnahme gehört zu ihrer Ausgangsposition und trägt deren Satz (Trigger haben_check_split_parent_id)
-    for (const e of entnahmen) betraege(e.taxRate).privat += e.net;
+    // Die Entnahme gehört zu ihrer Ausgangsposition und trägt deren Satz und Kostenstelle (Trigger haben_check_split_parent_id)
+    for (const e of entnahmen) {
+      const ausgang = positionen.find((p) => p.id === e.parentId)!;
+      gruppe(e.taxRate, ausgang.kost1Id, ausgang.kost2Id).privat += e.net;
+    }
     const ganz = { netto: 0, steuer: 0, privat: 0 };
-    for (const b of jeSatz.values()) {
-      ganz.netto += b.netto;
-      ganz.steuer += b.steuer;
-      ganz.privat += b.privat;
+    for (const g of gruppen.values()) {
+      ganz.netto += g.netto;
+      ganz.steuer += g.steuer;
+      ganz.privat += g.privat;
     }
     result.set(doc.id, {
       supplierName: doc.supplierName,
       invoiceNumber: doc.invoiceNumber,
       beschreibung: positionen.map((z) => z.description).find((text) => text.trim() !== "") ?? "",
       flaeche: flaechen.length === 1 ? flaecheAus(entnahmen[0]!.allocation) : null,
-      jeSatz,
+      gruppen: [...gruppen.values()],
       ganz,
     });
   }
@@ -154,18 +184,22 @@ async function pauschaleImJahr(year: number, q: Db | Tx): Promise<AufstellungPau
 }
 
 /**
- * Die Beträge einer Buchungszeile: Das Journal führt je Steuersatz eine eigene Aufwandszeile, der Satz steht als
- * Steuerschlüssel daran (VSt19, VSt7 …). Netto, Steuer und die Entnahme dieses Satzes gehören deshalb zu dieser Zeile und
- * nicht die Summe des ganzen Belegs — sonst trüge jede Zeile den ganzen Privatanteil. Hat eine Buchung nur eine Zeile auf
- * dem Konto, trägt diese alle Sätze: Das Journal fasst ohne Vorsteuerabzug je Satz zu einer Zeile zusammen (keineVSt), und
- * die Stornobuchung spiegelt den Beleg in einer Zeile.
+ * Die Beträge einer Buchungszeile. Das Journal bildet je Konto, Steuerschlüssel und Kostenstelle eine Aufwandszeile
+ * (`sammleAufwandszeilen`, document-split.ts), der Beleg hält dieselben Gruppen aus seinen Positionen: Netto, Steuer und
+ * die Entnahme dieser Gruppe gehören zu dieser Zeile, nicht die Summe des Steuersatzes — sonst trüge jede Zeile zweier
+ * Kostenstellen den ganzen Privatanteil. Den Satz nennt der Steuerschlüssel (VSt19, VSt7 …); ohne ihn bucht das Journal je
+ * Satz `Netto + Steuer` (`keineVSt`, etwa ohne Vorsteuerabzug), und die Zeile gehört zu der Gruppe mit ihrem Betrag. Hat
+ * eine Buchung nur eine Zeile auf dem Konto, trägt diese alle Sätze: die Stornobuchung spiegelt den Beleg in einer Zeile.
  */
-function betraegeDerZeile(beleg: Beleg, schluessel: string | null, allein: boolean): Betraege {
+function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Betraege {
   if (allein) return beleg.ganz;
-  const satz = satzAusSchluessel(schluessel);
-  const eigene = satz === null ? undefined : beleg.jeSatz.get(satz);
-  // Ohne eigenen Satz trägt die Zeile keinen Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto
-  return eigene ?? { netto: 0, steuer: 0, privat: 0 };
+  const eigene = beleg.gruppen.filter((g) => g.kost1 === zeile.kost1 && g.kost2 === zeile.kost2);
+  const satz = satzAusSchluessel(zeile.taxCode);
+  // Ein Cent Spiel, weil die Steuer je Satz gerundet wird
+  const betrag = Math.abs(zeile.betrieblich);
+  const treffer = satz === null ? eigene.find((g) => Math.abs(Math.abs(g.netto + g.steuer) - betrag) <= 1) : eigene.find((g) => g.satz === satz);
+  // Ohne Treffer trägt die Zeile keinen Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto
+  return treffer ?? { netto: 0, steuer: 0, privat: 0 };
 }
 
 /** Eine Zeile je Buchungszeile des Arbeitszimmer-Kontos; Pauschalenbuchungen zählen nicht als Aufwand */
@@ -182,6 +216,8 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<AufstellungKosten
       debit: l.debit,
       credit: l.credit,
       taxCode: l.taxCode,
+      kost1: l.kost1,
+      kost2: l.kost2,
     })
     .from(l)
     .innerJoin(e, eq(l.entryId, e.id))
@@ -193,13 +229,15 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<AufstellungKosten
     belegZeilen.filter((r) => r.sourceType === "document").map((r) => r.sourceId),
     q,
   );
-  // Wie viele Zeilen eine Buchung auf dem Konto hat: Eine einzige trägt alle Sätze des Belegs, mehrere tragen je ihren Satz
+  // Wie viele Zeilen eine Buchung auf dem Konto hat: Eine einzige trägt den ganzen Beleg, mehrere tragen je ihre Gruppe
   const zeilenJeBuchung = new Map<string, number>();
   for (const r of belegZeilen) zeilenJeBuchung.set(r.entryId, (zeilenJeBuchung.get(r.entryId) ?? 0) + 1);
   return belegZeilen.map((r) => {
     const betrieblich = r.debit - r.credit;
     const beleg = r.sourceType === "document" ? belegVon.get(r.sourceId) : undefined;
-    const betraege = beleg ? betraegeDerZeile(beleg, r.taxCode, (zeilenJeBuchung.get(r.entryId) ?? 0) === 1) : null;
+    const betraege = beleg
+      ? betraegeDerZeile(beleg, { taxCode: r.taxCode, kost1: r.kost1, kost2: r.kost2, betrieblich }, (zeilenJeBuchung.get(r.entryId) ?? 0) === 1)
+      : null;
     // Ein Storno ist eine eigene Buchung mit getauschten Seiten; Netto, Steuer und die Entnahme dazu tragen dasselbe Vorzeichen
     const vorzeichen = Math.sign(betrieblich);
     return {
