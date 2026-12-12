@@ -293,12 +293,6 @@ async function kostenzeilen(
   return { kosten, offen, ohnePosition };
 }
 
-/**
- * Hinweis auf dem Blatt, wenn der Betrag einer Zeile zu keiner Position eindeutig gehört (#3000): Ohne Satz im Schlüssel
- * tragen dort zwei Positionen denselben Betrag. Netto, Steuer und Privatanteil stehen dann mit 0,00 € in der Zeile, weil keine
- * Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. Die Summe privat auf dem Blatt kann
- * deshalb zu niedrig sein — sie ist es nicht, wenn die offene Gruppe keine Entnahme hatte.
- */
 /** Eine Zeile als „Beleg vom Datum über Betrag“, wie die Hinweise unten sie nennen */
 function zeilenStellen(zeilen: readonly AufstellungKostenzeile[]): string[] {
   const betrag = (cents: number) => `${(Math.abs(cents) / 100).toFixed(2).replace(".", ",")} €`;
