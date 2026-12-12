@@ -74,8 +74,8 @@ describe.skipIf(!testDatabaseUrl)("Laut KI kein Beleg (Postgres, #2353)", () => 
   /** Liste, Schnellsuche und Detailseite lesen dieselbe Regel; weichen sie ab, ist keinBeleg undefined */
   async function stand(id: string) {
     const [doc] = await sql<
-      { extraction_error: string | null; gross: number; invoice_number: string | null }[]
-    >`select extraction_error, gross, invoice_number from documents where id = ${id}`;
+      { extraction_error: string | null; gross: number; invoice_number: string | null; document_date: string | null }[]
+    >`select extraction_error, gross, invoice_number, document_date::text from documents where id = ${id}`;
     const kategorien = ((await positionen.positionenJeBeleg([id])).get(id) ?? []).map((p) => p.category);
     const inListe = (await liste.listDocuments()).find((d) => d.id === id)?.keinBeleg;
     const inSuche = (await suche.searchDocuments({ id })).hits[0]?.keinBeleg;
@@ -85,6 +85,7 @@ describe.skipIf(!testDatabaseUrl)("Laut KI kein Beleg (Postgres, #2353)", () => 
       hinweis: doc?.extraction_error ?? null,
       brutto: doc?.gross,
       rechnungsnummer: doc?.invoice_number ?? null,
+      datum: doc?.document_date ?? null,
       kategorien,
       keinBeleg: einig ? inListe : undefined,
     };
@@ -126,6 +127,7 @@ describe.skipIf(!testDatabaseUrl)("Laut KI kein Beleg (Postgres, #2353)", () => 
     expect(bestaetigung.brutto).toBe(0);
     expect(bestaetigung.kategorien).toEqual([]);
     expect(bestaetigung.rechnungsnummer).toBe("");
+    expect(bestaetigung.datum).toBeNull();
     expect(bestaetigung.keinBeleg).toBe(true);
     const { documents: gefiltert } = await liste.belegliste({ status: "kein-beleg" }, "SKR03");
     expect(gefiltert.map((d) => d.id)).toEqual([bestaetigung.id]);

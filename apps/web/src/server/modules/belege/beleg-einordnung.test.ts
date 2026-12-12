@@ -62,6 +62,41 @@ describe("Vertragsbestätigung und Vertragsnummer (#3007)", () => {
     expect(einordnung.rechnungsnummer).toBe("2026-0815");
   });
 
+  it("eine Abschlagsrechnung, deren Betrag die KI als künftige Forderung meldet, gilt wie ein Anschreiben", () => {
+    // Dieselbe Antwort wie bei der Vertragsbestätigung (kein-beleg.test.ts): künftige Forderung, Kundennummer als
+    // Rechnungsnummer, Rechnungsdatum. Ein Merkmal, das nur die Rechnung trägt, gibt die Antwort nicht her; ohne eines
+    // gilt die sichere Seite. Der Doku-Satz nennt diese Grenze (#3011).
+    const einordnung = belegEinordnung({
+      keinBeleg: false,
+      kuenftigeForderung: true,
+      rechnungsnummer: "408416568",
+      vertragsnummer: "408 416 568",
+    });
+    expect(einordnung).toEqual({ keinBeleg: true, rechnungsnummer: "" });
+  });
+
+  it("eine Ankündigung mit einer Nummer, die nicht die Vertragsnummer ist, bleibt ein Beleg", () => {
+    // Dann ist die gedruckte Nummer die einzige Rechnungsnummer auf dem Dokument; sie zu verwerfen hieße raten
+    const einordnung = belegEinordnung({
+      keinBeleg: false,
+      kuenftigeForderung: true,
+      rechnungsnummer: "4711-0815",
+      vertragsnummer: "408 416 568",
+    });
+    expect(einordnung).toEqual({ keinBeleg: false, rechnungsnummer: "4711-0815" });
+  });
+
+  it("eine Beilage laut KI verliert die Vertragsnummer in der Rechnungsnummer", () => {
+    // Der Kommentar über der Funktion sagt es zu: die Nummer fällt weg, sobald das Dokument ohnehin kein Beleg ist
+    const einordnung = belegEinordnung({
+      keinBeleg: true,
+      kuenftigeForderung: false,
+      rechnungsnummer: "408 416 568",
+      vertragsnummer: "408-416-568",
+    });
+    expect(einordnung).toEqual({ keinBeleg: true, rechnungsnummer: "" });
+  });
+
   it("der Mietvertrag ohne Beträge bleibt kein Beleg", () => {
     expect(belegEinordnung({ keinBeleg: true, kuenftigeForderung: false }).keinBeleg).toBe(true);
   });

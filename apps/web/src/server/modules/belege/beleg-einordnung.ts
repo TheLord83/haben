@@ -45,16 +45,17 @@ const nurZeichen = (nummer: string | null | undefined) => (nummer ?? "").replace
  * Beleg oder nicht, und welche Nummer als Rechnungsnummer bleibt (#3007). Eine künftige Forderung ohne abgerechnete
  * Leistung ist kein Beleg, solange das Dokument keine eigene Rechnungsnummer trägt; eine Abschlagsrechnung rechnet ab
  * und bleibt eine. Steht dieselbe Nummer als Rechnungs- und als Vertragsnummer in der Antwort, ist es die Vertrags-
- * oder Kundennummer und keine eigene Rechnungsnummer; sie fällt nur weg, wenn das Dokument ohnehin kein Beleg ist —
- * einem echten Beleg die Nummer zu nehmen brächte die Dublettenwarnung zum Schweigen.
+ * oder Kundennummer und keine eigene Rechnungsnummer; sie fällt weg, sobald das Dokument kein Beleg ist — einem echten
+ * Beleg die Nummer zu nehmen brächte die Dublettenwarnung zum Schweigen.
  */
 export function belegEinordnung(extraction: Angaben): { keinBeleg: boolean; rechnungsnummer: string } {
   const rechnungsnummer = extraction.rechnungsnummer?.trim().slice(0, 100) ?? "";
   const vertragsnummer = nurZeichen(extraction.vertragsnummer);
   const nurVertragsnummer = rechnungsnummer !== "" && vertragsnummer !== "" && nurZeichen(rechnungsnummer) === vertragsnummer;
   const ankuendigung = extraction.kuenftigeForderung === true && (rechnungsnummer === "" || nurVertragsnummer);
+  const keinBeleg = extraction.keinBeleg === true || ankuendigung;
   return {
-    keinBeleg: extraction.keinBeleg === true || ankuendigung,
-    rechnungsnummer: nurVertragsnummer && ankuendigung ? "" : rechnungsnummer,
+    keinBeleg,
+    rechnungsnummer: nurVertragsnummer && keinBeleg ? "" : rechnungsnummer,
   };
 }

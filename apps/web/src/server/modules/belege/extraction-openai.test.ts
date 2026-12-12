@@ -426,6 +426,16 @@ describe("Antwort ohne strukturierte Ausgabe lesen", () => {
     expect(() => parseExtraction(JSON.stringify({ ...ANSWER, betraege: [{ steuersatz: 16, netto: "1", steuer: "0.16" }] }))).toThrow(/Belegschema/);
   });
 
+  // #3007: Eine Antwort, die vor der Beleg-Einordnung gültig war, bleibt gültig und gilt als Beleg
+  it("nimmt eine Antwort ohne die Felder zum Belegcharakter an", () => {
+    const { keinBeleg: _keinBeleg, kuenftigeForderung: _kuenftig, vertragsnummer: _vertrag, ...withoutEinordnung } = ANSWER;
+    const parsed = parseExtraction(JSON.stringify(withoutEinordnung));
+    expect(parsed.keinBeleg).toBe(false);
+    expect(parsed.kuenftigeForderung).toBe(false);
+    expect(parsed.vertragsnummer).toBeNull();
+    expect(parsed).toEqual(ANSWER);
+  });
+
   // Zweites TDD-Review PR #363: Eine Antwort, die vor der Erkennung eigener Rechnungen gültig war, bleibt gültig
   it("nimmt eine Antwort ohne die Felder zum Rechnungsempfänger an", () => {
     const { empfaenger: _name, empfaengerUstId: _ustId, ...withoutRecipient } = ANSWER;
