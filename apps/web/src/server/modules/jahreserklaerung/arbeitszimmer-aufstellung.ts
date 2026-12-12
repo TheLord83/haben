@@ -183,6 +183,15 @@ async function pauschaleImJahr(year: number, q: Db | Tx): Promise<AufstellungPau
   return { betrag: aktiv.reduce((summe, r) => summe + r.amount, 0), monate };
 }
 
+/** Kein Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto, oder ein Betrag, der offen bleibt */
+const OHNE: Betraege = { netto: 0, steuer: 0, privat: 0 };
+
+/** Der Betrag einer Zeile und ob er offen bleibt: Ohne Satz im Schlüssel kann der Betrag zwei Gruppen tragen (#3000) */
+interface Zuordnung {
+  betraege: Betraege;
+  offen: boolean;
+}
+
 /**
  * Die Beträge einer Buchungszeile. Das Journal bildet je Konto, Steuerschlüssel und Kostenstelle eine Aufwandszeile
  * (`sammleAufwandszeilen`, document-split.ts), der Beleg hält dieselben Gruppen aus seinen Positionen: Netto, Steuer und
@@ -190,20 +199,34 @@ async function pauschaleImJahr(year: number, q: Db | Tx): Promise<AufstellungPau
  * Kostenstellen den ganzen Privatanteil. Den Satz nennt der Steuerschlüssel (VSt19, VSt7 …); ohne ihn bucht das Journal je
  * Satz `Netto + Steuer` (`keineVSt`, etwa ohne Vorsteuerabzug), und die Zeile gehört zu der Gruppe mit ihrem Betrag. Hat
  * eine Buchung nur eine Zeile auf dem Konto, trägt diese alle Sätze: die Stornobuchung spiegelt den Beleg in einer Zeile.
+ *
+ * Ohne Satz im Schlüssel entscheidet der Betrag, und er entscheidet nur, wenn er es belegt: genau eine Gruppe trifft ihn
+ * genau, oder genau eine liegt im Cent-Spielraum. Zwei Gruppen mit demselben Betrag (etwa 19 % und 0 % nebeneinander unter
+ * `keineVSt`) lassen sich aus dem Journal nicht auseinanderhalten; dann bleibt die Zeile leer und das Blatt sagt es, statt
+ * dass sie still die erste Gruppe übernimmt (#3000).
  */
-function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Betraege {
-  if (allein) return beleg.ganz;
+function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Zuordnung {
+  if (allein) return { betraege: beleg.ganz, offen: false };
   const eigene = beleg.gruppen.filter((g) => g.kost1 === zeile.kost1 && g.kost2 === zeile.kost2);
   const satz = satzAusSchluessel(zeile.taxCode);
-  // Ein Cent Spiel, weil die Steuer je Satz gerundet wird
   const betrag = Math.abs(zeile.betrieblich);
-  const treffer = satz === null ? eigene.find((g) => Math.abs(Math.abs(g.netto + g.steuer) - betrag) <= 1) : eigene.find((g) => g.satz === satz);
+  if (satz !== null) {
+    // Der Satz im Schlüssel benennt die Gruppe; nennt er zwei, ist auch das kein Beleg für eine davon
+    const treffer = eigene.filter((g) => g.satz === satz);
+    return treffer.length === 1 ? { betraege: treffer[0]!, offen: false } : { betraege: OHNE, offen: treffer.length > 1 };
+  }
+  // Ein Cent Spiel, weil die Steuer je Satz gerundet wird
+  const kandidaten = eigene.filter((g) => Math.abs(Math.abs(g.netto + g.steuer) - betrag) <= 1);
+  // Gibt es einen genauen Treffer, entscheidet er: Die Zeile trägt den Betrag dieser Gruppe centgenau, eine zweite liegt
+  // nur im Spielraum daneben. Bleiben zwei genaue oder zwei ungenaue Treffer, entscheidet nichts mehr.
+  const genau = kandidaten.filter((g) => Math.abs(g.netto + g.steuer) === betrag);
+  const eindeutig = genau.length === 1 ? genau[0] : kandidaten.length === 1 ? kandidaten[0] : undefined;
   // Ohne Treffer trägt die Zeile keinen Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto
-  return treffer ?? { netto: 0, steuer: 0, privat: 0 };
+  return eindeutig ? { betraege: eindeutig, offen: false } : { betraege: OHNE, offen: kandidaten.length > 1 };
 }
 
 /** Eine Zeile je Buchungszeile des Arbeitszimmer-Kontos; Pauschalenbuchungen zählen nicht als Aufwand */
-async function kostenzeilen(year: number, q: Db | Tx): Promise<AufstellungKostenzeile[]> {
+async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: AufstellungKostenzeile[]; offen: AufstellungKostenzeile[] }> {
   const e = schema.journalEntries;
   const l = schema.journalLines;
   const rows = await q
@@ -232,15 +255,19 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<AufstellungKosten
   // Wie viele Zeilen eine Buchung auf dem Konto hat: Eine einzige trägt den ganzen Beleg, mehrere tragen je ihre Gruppe
   const zeilenJeBuchung = new Map<string, number>();
   for (const r of belegZeilen) zeilenJeBuchung.set(r.entryId, (zeilenJeBuchung.get(r.entryId) ?? 0) + 1);
-  return belegZeilen.map((r) => {
+  const kosten: AufstellungKostenzeile[] = [];
+  // Zeilen, deren Betrag zu keiner Position eindeutig gehört: Sie stehen auf dem Blatt und werden darunter benannt (#3000)
+  const offen: AufstellungKostenzeile[] = [];
+  for (const r of belegZeilen) {
     const betrieblich = r.debit - r.credit;
     const beleg = r.sourceType === "document" ? belegVon.get(r.sourceId) : undefined;
-    const betraege = beleg
+    const zuordnung = beleg
       ? betraegeDerZeile(beleg, { taxCode: r.taxCode, kost1: r.kost1, kost2: r.kost2, betrieblich }, (zeilenJeBuchung.get(r.entryId) ?? 0) === 1)
       : null;
+    const betraege = zuordnung?.betraege ?? null;
     // Ein Storno ist eine eigene Buchung mit getauschten Seiten; Netto, Steuer und die Entnahme dazu tragen dasselbe Vorzeichen
     const vorzeichen = Math.sign(betrieblich);
-    return {
+    const zeile: AufstellungKostenzeile = {
       bezeichnung: beleg?.beschreibung || beleg?.supplierName || "Aufwendungen für das häusliche Arbeitszimmer",
       beleg: beleg?.invoiceNumber || null,
       datum: r.date,
@@ -252,7 +279,28 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<AufstellungKosten
       zeile: KENNZAHL,
       flaeche: beleg?.flaeche ?? null,
     };
-  });
+    kosten.push(zeile);
+    if (zuordnung?.offen) offen.push(zeile);
+  }
+  return { kosten, offen };
+}
+
+/**
+ * Hinweis auf dem Blatt, wenn der Betrag einer Zeile zu keiner Position eindeutig gehört (#3000): Ohne Satz im Schlüssel
+ * tragen dort zwei Positionen denselben Betrag. Netto, Steuer und Privatanteil bleiben in der Zeile leer, der betriebliche
+ * Anteil steht unverändert in der Zeile E6003101 — die Summe privat auf dem Blatt ist deshalb zu niedrig, und das steht da.
+ */
+function offeneZeilenHinweis(offen: readonly AufstellungKostenzeile[]): string | null {
+  if (offen.length === 0) return null;
+  const betrag = (cents: number) => `${(Math.abs(cents) / 100).toFixed(2).replace(".", ",")} €`;
+  const datum = (tag: string) => tag.split("-").reverse().join(".");
+  // Ein Beleg kann mehrere solcher Zeilen haben; genannt wird er einmal
+  const stellen = [...new Set(offen.map((z) => `${z.beleg ?? "ohne Belegnummer"} vom ${datum(z.datum)} über ${betrag(z.betrieblich)}`))];
+  return (
+    `Bei ${offen.length === 1 ? "einer Zeile" : `${offen.length} Zeilen`} dieses Blattes steht nicht fest, welche Position des Belegs den Betrag trägt (${stellen.join(", ")}): ` +
+    "Ohne Steuersatz im Schlüssel (keineVSt) ergeben dort mehrere Positionen denselben Betrag, und die Buchungszeile allein belegt keine davon. " +
+    "Netto, Steuer und privat bleiben in diesen Zeilen leer; der betriebliche Anteil steht unverändert in der Zeile E6003101, sodass nur die Summe privat auf diesem Blatt zu niedrig ist."
+  );
 }
 
 /** Hinweis, wenn die gebuchten Zeilen und die Anlage EÜR auseinanderliegen (etwa ein Beleg auf Ziel, der noch offen ist) */
@@ -275,10 +323,12 @@ const aufwendungenVorhanden = (kosten: readonly AufstellungKostenzeile[], pausch
  * hat. Das Tor ist die Datenlage, nicht die Rechtsform: Belege mit Fläche gibt es auch in der GbR.
  */
 export async function arbeitszimmerAufstellungJahr(year: number, q: Db | Tx = db): Promise<ArbeitszimmerAufstellung | null> {
-  const [kosten, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
+  const [{ kosten, offen }, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
   if (!aufwendungenVorhanden(kosten, pauschale)) return null;
   const zeitraeume: AufstellungZeitraum[] = zeitraeumeAusMonaten(pauschale?.monate ?? []);
   const aufstellung = arbeitszimmerAufstellung({ jahr: year, zeitraeume, kosten, pauschale });
+  const offenHinweis = offeneZeilenHinweis(offen);
+  if (offenHinweis) aufstellung.hinweise.push(offenHinweis);
   const hinweis = await abgleichHinweis(year, kosten, pauschale);
   if (hinweis) aufstellung.hinweise.push(hinweis);
   return aufstellung;
@@ -290,7 +340,7 @@ export async function arbeitszimmerAufstellungJahr(year: number, q: Db | Tx = db
  * `figures.arbeitszimmer` erst mit der Zahlung (§ 11 EStG). Ohne diese Abfrage bliebe der Abruf an der Anlage EÜR aus.
  */
 export async function arbeitszimmerAufstellungVorhanden(year: number, q: Db | Tx = db): Promise<boolean> {
-  const [kosten, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
+  const [{ kosten }, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
   return aufwendungenVorhanden(kosten, pauschale);
 }
 

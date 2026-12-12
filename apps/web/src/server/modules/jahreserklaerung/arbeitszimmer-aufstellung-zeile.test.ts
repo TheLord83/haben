@@ -1,6 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+
+/** Das erzeugte Blatt als Text, damit der Hinweis nicht nur im Datensatz steht */
+function pdfText(pdf: Uint8Array): string {
+  const dir = mkdtempSync(join(tmpdir(), "haben-az-zeile-"));
+  try {
+    writeFileSync(join(dir, "aufstellung.pdf"), pdf);
+    return execFileSync("pdftotext", ["-layout", join(dir, "aufstellung.pdf"), "-"], { encoding: "utf8" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /*
  * Netto, Steuer und Privatanteil hängen an der Journalzeile — an Konto, Steuerschlüssel und Kostenstelle —, nicht am
@@ -141,5 +156,80 @@ describe.skipIf(!testDatabaseUrl)("Jahresaufstellung Arbeitszimmer je Journalzei
     ]);
     expect(block.summeBetrieblich).toBe(46_400);
     expect(block.summePrivat).toBe(40_000);
+  });
+
+  it("lässt die Zeile leer und weist darauf hin, wenn zwei Positionen denselben Betrag tragen", async () => {
+    // Kleinunternehmer: ohne Vorsteuerabzug bucht das Journal je Satz eine Zeile unter keineVSt, und der Steuerschlüssel
+    // nennt keinen Satz. 19 % 84,03 + 15,97 und 7 % 93,46 + 6,54 ergeben beide 100,00 € brutto — aus dem Betrag allein ist
+    // keine der beiden Positionen zu belegen (#3000)
+    await sql`update company set kleinunternehmer = true where id = 1`;
+    await beleg("2025-02-10", [betrieblich(1900, 8_403, null), entnahme(1900, 8_403, 1), betrieblich(700, 9_346, null), entnahme(700, 9_346, 3)]);
+
+    const a = (await aufstellung.arbeitszimmerAufstellungJahr(2025))!;
+    const block = a.zeitraeume[0]!;
+    expect(block.zeilen).toHaveLength(2);
+    // Beide Zeilen tragen ihren betrieblichen Betrag; Netto, Steuer und Privatanteil bleiben leer, statt dass beide Zeilen
+    // die erste Position übernehmen
+    expect(block.zeilen.map((z) => [z.netto, z.steuer, z.privat])).toEqual([
+      [0, 0, 0],
+      [0, 0, 0],
+    ]);
+    expect(block.zeilen.map((z) => z.betrieblich)).toEqual([10_000, 10_000]);
+    expect(block.summeBetrieblich).toBe(20_000);
+    expect(block.summePrivat).toBe(0);
+    // Der Hinweis nennt die Zeilen, sonst fiele die Lücke auf dem Blatt nicht auf
+    const hinweis = a.hinweise.filter((h) => h.includes("keineVSt"));
+    expect(hinweis).toHaveLength(1);
+    expect(hinweis[0]).toContain("2 Zeilen");
+    expect(hinweis[0]).toContain("AZ-1");
+    expect(hinweis[0]).toContain("100,00 €");
+  });
+
+  it("setzt den Hinweis auf das Blatt, wenn die Zuordnung offen bleibt", async () => {
+    // Derselbe Gleichstand wie oben, hier geht es um das Blatt: Ohne den Hinweis sähe die leere Zeile wie eine Null aus
+    await sql`update company set kleinunternehmer = true where id = 1`;
+    await beleg("2025-02-10", [betrieblich(1900, 8_403, null), entnahme(1900, 8_403, 1), betrieblich(700, 9_346, null), entnahme(700, 9_346, 3)]);
+
+    const datei = (await aufstellung.arbeitszimmerAufstellungDatei(2025, "2025-12-31"))!;
+    const blatt = pdfText(datei.pdf).replace(/\s+/g, " ");
+    expect(blatt).toContain("keineVSt");
+    expect(blatt).toContain("steht nicht fest");
+    expect(blatt).toContain("100,00 €");
+  });
+
+  it("lässt die 0-%-Zeile nicht die Zahlen der 19-%-Position tragen", async () => {
+    // 19 % netto 100,00 und 0 % netto 119,00: beide brutto 119,00 €, beide unter keineVSt (inputTaxCode(0), posting.ts) —
+    // der alltägliche Fall, und aus dem Journal nicht entscheidbar (#3000)
+    await sql`update company set kleinunternehmer = true where id = 1`;
+    await beleg("2025-02-10", [betrieblich(1900, 10_000, null), entnahme(1900, 10_000, 1), betrieblich(0, 11_900, null), entnahme(0, 11_900, 3)]);
+
+    const a = (await aufstellung.arbeitszimmerAufstellungJahr(2025))!;
+    const block = a.zeitraeume[0]!;
+    expect(block.zeilen).toHaveLength(2);
+    expect(block.zeilen.map((z) => [z.netto, z.steuer, z.privat])).toEqual([
+      [0, 0, 0],
+      [0, 0, 0],
+    ]);
+    expect(block.summeBetrieblich).toBe(23_800);
+    expect(block.summePrivat).toBe(0);
+    expect(a.hinweise.filter((h) => h.includes("keineVSt") && h.includes("119,00 €"))).toHaveLength(1);
+  });
+
+  it("ordnet eine Zeile nach ihrem genauen Betrag, wenn zwei Gruppen einen Cent auseinanderliegen", async () => {
+    // 19 % netto 100,00 (119,00 brutto) und 7 % netto 111,21 (778 Steuer, 118,99 brutto): Der Cent Spielraum fasst beide,
+    // genau trifft nur eine (#3000)
+    await sql`update company set kleinunternehmer = true where id = 1`;
+    await beleg("2025-02-10", [betrieblich(1900, 10_000, null), entnahme(1900, 10_000, 1), betrieblich(700, 11_121, null), entnahme(700, 11_121, 3)]);
+
+    const a = (await aufstellung.arbeitszimmerAufstellungJahr(2025))!;
+    const block = a.zeitraeume[0]!;
+    expect(block.zeilen).toHaveLength(2);
+    expect(block.zeilen.map((z) => [z.netto, z.steuer, z.betrieblich, z.privat]).sort((x, y) => x[0]! - y[0]!)).toEqual([
+      [10_000, 1_900, 11_900, 10_000],
+      [11_121, 778, 11_899, 11_121],
+    ]);
+    expect(block.summePrivat).toBe(21_121);
+    // Hier ist nichts offen: Der genaue Betrag entscheidet, es steht kein Hinweis auf dem Blatt
+    expect(a.hinweise.filter((h) => h.includes("keineVSt"))).toEqual([]);
   });
 });
