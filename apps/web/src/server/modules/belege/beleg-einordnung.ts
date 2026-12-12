@@ -38,14 +38,15 @@ type Angaben = {
   rechnungsnummer?: string | null;
 };
 
-/** Leerzeichen und Punkte weg: dieselbe Nummer wird auf dem Beleg in Gruppen gedruckt */
-const nurZeichen = (nummer: string | null | undefined) => (nummer ?? "").replace(/[\s.]/g, "");
+/** Trennung weg: dieselbe Nummer wird auf dem Beleg in Gruppen gedruckt, mal mit Punkt, mal mit Bindestrich */
+const nurZeichen = (nummer: string | null | undefined) => (nummer ?? "").replace(/[\s./·-]/g, "");
 
 /**
- * Beleg oder nicht, und welche Nummer als Rechnungsnummer bleibt (#3007). Eine künftige Forderung ist keine
- * abgerechnete Leistung: Vertragsbestätigung und Abschlagsplan sind damit kein Beleg, solange sie keine eigene
- * Rechnungsnummer tragen — eine Abschlagsrechnung trägt sie und bleibt ein Beleg. Steht dieselbe Nummer als Rechnungs-
- * und als Vertragsnummer in der Antwort, ist es die Vertrags- oder Kundennummer und keine Rechnungsnummer.
+ * Beleg oder nicht, und welche Nummer als Rechnungsnummer bleibt (#3007). Eine künftige Forderung ohne abgerechnete
+ * Leistung ist kein Beleg, solange das Dokument keine eigene Rechnungsnummer trägt; eine Abschlagsrechnung rechnet ab
+ * und bleibt eine. Steht dieselbe Nummer als Rechnungs- und als Vertragsnummer in der Antwort, ist es die Vertrags-
+ * oder Kundennummer und keine eigene Rechnungsnummer; sie fällt nur weg, wenn das Dokument ohnehin kein Beleg ist —
+ * einem echten Beleg die Nummer zu nehmen brächte die Dublettenwarnung zum Schweigen.
  */
 export function belegEinordnung(extraction: Angaben): { keinBeleg: boolean; rechnungsnummer: string } {
   const rechnungsnummer = extraction.rechnungsnummer?.trim().slice(0, 100) ?? "";
@@ -54,6 +55,6 @@ export function belegEinordnung(extraction: Angaben): { keinBeleg: boolean; rech
   const ankuendigung = extraction.kuenftigeForderung === true && (rechnungsnummer === "" || nurVertragsnummer);
   return {
     keinBeleg: extraction.keinBeleg === true || ankuendigung,
-    rechnungsnummer: nurVertragsnummer ? "" : rechnungsnummer,
+    rechnungsnummer: nurVertragsnummer && ankuendigung ? "" : rechnungsnummer,
   };
 }

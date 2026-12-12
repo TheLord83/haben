@@ -30,6 +30,27 @@ describe("Vertragsbestätigung und Vertragsnummer (#3007)", () => {
     expect(einordnung.rechnungsnummer).toBe("");
   });
 
+  it("die Vertragsnummer erscheint nicht als Rechnungsnummer, auch mit Bindestrichen gedruckt", () => {
+    const einordnung = belegEinordnung({
+      keinBeleg: false,
+      kuenftigeForderung: true,
+      rechnungsnummer: "408-416-568 579 201 50",
+      vertragsnummer: "408 416 568 579 201 50",
+    });
+    expect(einordnung).toEqual({ keinBeleg: true, rechnungsnummer: "" });
+  });
+
+  it("eine Abschlagsrechnung mit der Kundennummer als Rechnungsnummer bleibt ein Beleg", () => {
+    // Sie rechnet die Leistung ab, die künftige Forderung fehlt deshalb; die Nummer ist die Kundennummer
+    const einordnung = belegEinordnung({
+      keinBeleg: false,
+      kuenftigeForderung: false,
+      rechnungsnummer: "408416568",
+      vertragsnummer: "408 416 568",
+    });
+    expect(einordnung).toEqual({ keinBeleg: false, rechnungsnummer: "408416568" });
+  });
+
   it("eine Abschlagsrechnung mit eigener Rechnungsnummer bleibt ein Beleg", () => {
     const einordnung = belegEinordnung({
       keinBeleg: false,

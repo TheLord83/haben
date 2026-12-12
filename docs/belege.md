@@ -240,7 +240,7 @@ Laufende Rechnungen aus einem anderen Programm übernimmst du unter [Rechnungen 
 
 Mit der Rechnung kommen oft AGB, eine Widerrufsbelehrung, ein Lieferschein ohne Beträge oder das Prüfprotokoll zu einer E-Rechnung. Erkennt die [KI-Auslesung](#ki-auslesung) so ein Dokument, steht am Beleg „Laut KI kein Beleg:“ mit dem Grund, und in der Liste „Kein Beleg?“ statt „Zu prüfen“; der Filter **Kein Beleg** zeigt sie zusammen. Übernommen wird nur der Absender.
 
-Das gilt auch für ein Anschreiben, das nur eine künftige Zahlung ankündigt — eine Vertragsbestätigung, ein Willkommensschreiben, ein Abschlagsplan mit Abschlag, Rate oder Vorschreibung. Der genannte Betrag ist dann keine Ausgabe, und die Vertrags- oder Kundennummer steht nicht als Rechnungsnummer am Beleg. Eine Abschlagsrechnung mit eigener Rechnungsnummer und Rechnungsdatum bleibt dagegen ein Beleg.
+Das gilt auch für ein Anschreiben, das nur eine künftige Zahlung ankündigt — eine Vertragsbestätigung, ein Willkommensschreiben, ein Abschlagsplan mit Abschlag, Rate oder Vorschreibung. Der genannte Betrag ist dann keine Ausgabe, und die Vertrags- oder Kundennummer steht nicht als Rechnungsnummer am Beleg. Eine Abschlagsrechnung bleibt dagegen ein Beleg, auch wenn sie die Vertrags- oder Kundennummer als Rechnungsnummer druckt.
 
 Gelöscht oder gebucht wird nichts von selbst: Du [löschst](#löschen) den Beleg, oder, wenn die KI sich irrt, trägst du die Beträge ein und speicherst ihn; danach gilt er als Beleg.
 

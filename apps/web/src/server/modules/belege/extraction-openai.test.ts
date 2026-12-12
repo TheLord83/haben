@@ -41,6 +41,9 @@ const ANSWER: Extraction = {
   hinweis: null,
   // Eine Rechnung, keine Beilage (#2353); das Schema setzt das Feld ohne Angabe auf false
   keinBeleg: false,
+  // Die Rechnung kündigt keine Zahlung an und nennt keine Vertragsnummer; so setzt das Schema beide Felder (#3007)
+  kuenftigeForderung: false,
+  vertragsnummer: null,
 };
 
 type OpenAiConfig = Extract<ExtractionConfig, { provider: "openai-compatible" }>;
