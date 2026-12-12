@@ -186,10 +186,11 @@ async function pauschaleImJahr(year: number, q: Db | Tx): Promise<AufstellungPau
 /** Kein Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto, oder ein Betrag, der offen bleibt */
 const OHNE: Betraege = { netto: 0, steuer: 0, privat: 0 };
 
-/** Der Betrag einer Zeile und ob er offen bleibt: Ohne Satz im Schlüssel kann der Betrag zwei Gruppen tragen (#3000) */
+/** Der Betrag einer Zeile: `offen` heißt, zwei Gruppen tragen denselben Betrag (#3000); `ohnePosition`, keine Gruppe bildet ihn mit Netto und Steuer (§ 15 Abs. 4 UStG) */
 interface Zuordnung {
   betraege: Betraege;
   offen: boolean;
+  ohnePosition: boolean;
 }
 
 /**
@@ -206,14 +207,15 @@ interface Zuordnung {
  * sagt es, statt dass sie still die erste Gruppe übernimmt (#3000).
  */
 function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Zuordnung {
-  if (allein) return { betraege: beleg.ganz, offen: false };
+  if (allein) return { betraege: beleg.ganz, offen: false, ohnePosition: false };
   const eigene = beleg.gruppen.filter((g) => g.kost1 === zeile.kost1 && g.kost2 === zeile.kost2);
   const satz = satzAusSchluessel(zeile.taxCode);
   const betrag = Math.abs(zeile.betrieblich);
   if (satz !== null) {
     // Der Satz im Schlüssel benennt die Gruppe; nennt er zwei, ist auch das kein Beleg für eine davon
     const treffer = eigene.filter((g) => g.satz === satz);
-    return treffer.length === 1 ? { betraege: treffer[0]!, offen: false } : { betraege: OHNE, offen: treffer.length > 1 };
+    if (treffer.length === 1) return { betraege: treffer[0]!, offen: false, ohnePosition: false };
+    return { betraege: OHNE, offen: treffer.length > 1, ohnePosition: treffer.length === 0 };
   }
   // Ein Cent Spiel, weil die Steuer je Satz gerundet wird
   const kandidaten = eigene.filter((g) => Math.abs(Math.abs(g.netto + g.steuer) - betrag) <= 1);
@@ -222,11 +224,15 @@ function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Z
   const genau = kandidaten.filter((g) => Math.abs(g.netto + g.steuer) === betrag);
   const eindeutig = genau.length === 1 ? genau[0] : kandidaten.length === 1 ? kandidaten[0] : undefined;
   // Ohne Treffer trägt die Zeile keinen Betrag aus einer Position: die nicht abziehbare Vorsteuer neben dem Netto
-  return eindeutig ? { betraege: eindeutig, offen: false } : { betraege: OHNE, offen: kandidaten.length > 1 };
+  if (eindeutig) return { betraege: eindeutig, offen: false, ohnePosition: false };
+  return { betraege: OHNE, offen: kandidaten.length > 1, ohnePosition: kandidaten.length === 0 };
 }
 
 /** Eine Zeile je Buchungszeile des Arbeitszimmer-Kontos; Pauschalenbuchungen zählen nicht als Aufwand */
-async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: AufstellungKostenzeile[]; offen: AufstellungKostenzeile[] }> {
+async function kostenzeilen(
+  year: number,
+  q: Db | Tx,
+): Promise<{ kosten: AufstellungKostenzeile[]; offen: AufstellungKostenzeile[]; ohnePosition: AufstellungKostenzeile[] }> {
   const e = schema.journalEntries;
   const l = schema.journalLines;
   const rows = await q
@@ -256,8 +262,9 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: Aufstel
   const zeilenJeBuchung = new Map<string, number>();
   for (const r of belegZeilen) zeilenJeBuchung.set(r.entryId, (zeilenJeBuchung.get(r.entryId) ?? 0) + 1);
   const kosten: AufstellungKostenzeile[] = [];
-  // Zeilen, deren Betrag zu keiner Position eindeutig gehört: Sie stehen auf dem Blatt und werden darunter benannt (#3000)
+  // Zeilen ohne eindeutige Position (mehrdeutig oder gar kein Betrag einer Position) stehen auf dem Blatt und werden darunter benannt (#3000)
   const offen: AufstellungKostenzeile[] = [];
+  const ohnePosition: AufstellungKostenzeile[] = [];
   for (const r of belegZeilen) {
     const betrieblich = r.debit - r.credit;
     const beleg = r.sourceType === "document" ? belegVon.get(r.sourceId) : undefined;
@@ -281,8 +288,9 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: Aufstel
     };
     kosten.push(zeile);
     if (zuordnung?.offen) offen.push(zeile);
+    if (zuordnung?.ohnePosition) ohnePosition.push(zeile);
   }
-  return { kosten, offen };
+  return { kosten, offen, ohnePosition };
 }
 
 /**
@@ -291,16 +299,44 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: Aufstel
  * Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. Die Summe privat auf dem Blatt kann
  * deshalb zu niedrig sein — sie ist es nicht, wenn die offene Gruppe keine Entnahme hatte.
  */
-function offeneZeilenHinweis(offen: readonly AufstellungKostenzeile[]): string | null {
-  if (offen.length === 0) return null;
+/** Eine Zeile als „Beleg vom Datum über Betrag“, wie die Hinweise unten sie nennen */
+function zeilenStellen(zeilen: readonly AufstellungKostenzeile[]): string[] {
   const betrag = (cents: number) => `${(Math.abs(cents) / 100).toFixed(2).replace(".", ",")} €`;
   const datum = (tag: string) => tag.split("-").reverse().join(".");
   // Ein Beleg kann mehrere solcher Zeilen haben; genannt wird er einmal
-  const stellen = [...new Set(offen.map((z) => `${z.beleg ?? "ohne Belegnummer"} vom ${datum(z.datum)} über ${betrag(z.betrieblich)}`))];
+  return [...new Set(zeilen.map((z) => `${z.beleg ?? "ohne Belegnummer"} vom ${datum(z.datum)} über ${betrag(z.betrieblich)}`))];
+}
+
+/**
+ * Hinweis auf dem Blatt, wenn der Betrag einer Zeile zu keiner Position eindeutig gehört (#3000): Ohne Satz im Schlüssel
+ * tragen dort zwei Positionen denselben Betrag. Netto, Steuer und Privatanteil stehen dann mit 0,00 € in der Zeile, weil
+ * keine Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. Die Summe privat auf dem
+ * Blatt kann deshalb zu niedrig sein — sie ist es nicht, wenn die offene Gruppe keine Entnahme hatte.
+ */
+function offeneZeilenHinweis(offen: readonly AufstellungKostenzeile[]): string | null {
+  if (offen.length === 0) return null;
+  const stellen = zeilenStellen(offen);
   return (
     `Bei ${offen.length === 1 ? "einer Zeile" : `${offen.length} Zeilen`} dieses Blattes steht nicht fest, welche Position des Belegs den Betrag trägt (${stellen.join(", ")}): ` +
     "Ohne Steuersatz im Schlüssel (keineVSt) ergeben dort mehrere Positionen denselben Betrag, und die Buchungszeile allein belegt keine davon. " +
     "Netto, Steuer und Privatanteil sind in diesen Zeilen mit 0,00 € ausgewiesen, weil keine Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. " +
+    "Die Summe privat auf diesem Blatt kann deshalb zu niedrig sein, denn diese Zeilen tragen keinen Privatanteil."
+  );
+}
+
+/**
+ * Hinweis, wenn eine Buchungszeile gar keinen Betrag einer Position trägt (#3000): Unter keineVSt bucht das Journal Beträge,
+ * die kein Netto einer Position sind — bei teilweisem Vorsteuerabzug die nicht abziehbare Vorsteuer (§ 15 Abs. 4 UStG),
+ * ohne Vorsteuerabzug Netto und Steuer zusammen. Netto und USt stehen dort mit 0,00 €, der Betrag vollständig unter
+ * betrieblich; so bleibt die Zeile keine stille Null.
+ */
+function ohnePositionHinweis(zeilen: readonly AufstellungKostenzeile[]): string | null {
+  if (zeilen.length === 0) return null;
+  return (
+    `Bei ${zeilen.length === 1 ? "einer Zeile" : `${zeilen.length} Zeilen`} dieses Blattes stammt der Betrag aus keiner Position des Belegs (${zeilenStellen(zeilen).join(", ")}): ` +
+    "Ohne Steuersatz im Schlüssel (keineVSt) bucht das Journal Beträge, die kein Netto einer Position sind — bei teilweisem " +
+    "Vorsteuerabzug die nicht abziehbare Vorsteuer (§ 15 Abs. 4 UStG), ohne Vorsteuerabzug Netto und Steuer zusammen. " +
+    "Netto und USt stehen in diesen Zeilen mit 0,00 €, der Betrag steht vollständig unter betrieblich und in der Zeile E6003101. " +
     "Die Summe privat auf diesem Blatt kann deshalb zu niedrig sein, denn diese Zeilen tragen keinen Privatanteil."
   );
 }
@@ -325,12 +361,14 @@ const aufwendungenVorhanden = (kosten: readonly AufstellungKostenzeile[], pausch
  * hat. Das Tor ist die Datenlage, nicht die Rechtsform: Belege mit Fläche gibt es auch in der GbR.
  */
 export async function arbeitszimmerAufstellungJahr(year: number, q: Db | Tx = db): Promise<ArbeitszimmerAufstellung | null> {
-  const [{ kosten, offen }, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
+  const [{ kosten, offen, ohnePosition }, pauschale] = await Promise.all([kostenzeilen(year, q), pauschaleImJahr(year, q)]);
   if (!aufwendungenVorhanden(kosten, pauschale)) return null;
   const zeitraeume: AufstellungZeitraum[] = zeitraeumeAusMonaten(pauschale?.monate ?? []);
   const aufstellung = arbeitszimmerAufstellung({ jahr: year, zeitraeume, kosten, pauschale });
   const offenHinweis = offeneZeilenHinweis(offen);
   if (offenHinweis) aufstellung.hinweise.push(offenHinweis);
+  const ohneHinweis = ohnePositionHinweis(ohnePosition);
+  if (ohneHinweis) aufstellung.hinweise.push(ohneHinweis);
   const hinweis = await abgleichHinweis(year, kosten, pauschale);
   if (hinweis) aufstellung.hinweise.push(hinweis);
   return aufstellung;

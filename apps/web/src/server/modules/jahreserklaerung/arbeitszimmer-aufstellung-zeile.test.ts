@@ -89,8 +89,11 @@ describe.skipIf(!testDatabaseUrl)("Jahresaufstellung Arbeitszimmer je Journalzei
     parentId: null,
   });
 
-  /** Einen Beleg anlegen, füllen und buchen; die Beträge je Satz sind die Summe seiner Positionen */
-  async function beleg(datum: string, positionen: Position[]) {
+  /**
+   * Einen Beleg anlegen, füllen und buchen; die Beträge je Satz sind die Summe seiner Positionen, `vorsteuerAnteil` ist
+   * der abziehbare Anteil in Basispunkten (§ 15 Abs. 4 UStG).
+   */
+  async function beleg(datum: string, positionen: Position[], vorsteuerAnteil: number | null = null) {
     fileSeq++;
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x53, fileSeq % 256, Math.floor(fileSeq / 256), 61]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `az-zeile-${fileSeq}.jpg` });
@@ -109,6 +112,7 @@ describe.skipIf(!testDatabaseUrl)("Jahresaufstellung Arbeitszimmer je Journalzei
       payment: "privat",
       note: "",
       privateShare: 0,
+      vorsteuerAnteil,
       reverseCharge: null,
       currency: "EUR",
       exchangeRate: null,
@@ -259,5 +263,48 @@ describe.skipIf(!testDatabaseUrl)("Jahresaufstellung Arbeitszimmer je Journalzei
     expect(block.summePrivat).toBe(21_121);
     // Hier ist nichts offen: Der genaue Betrag entscheidet, es steht kein Hinweis auf dem Blatt
     expect(a.hinweise.filter((h) => h.includes("keineVSt"))).toEqual([]);
+  });
+
+  it("nennt die Zeile der nicht abziehbaren Vorsteuer, statt sie still als 0-Zeile zu lassen", async () => {
+    // Teilweiser Vorsteuerabzug (§ 15 Abs. 4 UStG, 50 %): Das Journal bucht das Netto unter VSt19 und die nicht abziehbare
+    // Vorsteuer als eigenen Aufwand unter keineVSt (document-posting.ts). Bei 19 % auf 100,00 € netto sind 9,50 €
+    // abziehbar, die übrigen 9,50 € stehen ohne Satz im Schlüssel. Mit dem Netto und der Steuer einer Position bilden sie
+    // keinen Betrag, also belegt die Buchungszeile keine — sie darf nicht still als 0-Zeile dastehen (#3000)
+    await beleg("2025-02-10", [betrieblich(1900, 10_000, null)], 5_000);
+
+    const a = (await aufstellung.arbeitszimmerAufstellungJahr(2025))!;
+    const block = a.zeitraeume[0]!;
+    expect(block.zeilen).toHaveLength(2);
+    // Die Zeile mit dem Netto trägt ihre Position, samt der vollen Steuer des Belegs
+    expect(block.zeilen.find((z) => z.betrieblich === 10_000)).toMatchObject({ netto: 10_000, steuer: 1_900, privat: 0 });
+    // Die Zeile der nicht abziehbaren Vorsteuer trägt kein Netto einer Position: 9,50 € betrieblich, sonst 0
+    expect(block.zeilen.find((z) => z.betrieblich === 950)).toMatchObject({ netto: 0, steuer: 0, privat: 0 });
+    expect(block.summeBetrieblich).toBe(10_950);
+    // Der Hinweis nennt die Zeile mit ihrem Betrag und die Ursache; die mehrdeutige Zuordnung ist es nicht
+    const hinweis = a.hinweise.filter((h) => h.includes("keiner Position des Belegs"));
+    expect(hinweis).toHaveLength(1);
+    expect(hinweis[0]).toContain("AZ-1");
+    expect(hinweis[0]).toContain("9,50 \u20ac");
+    expect(hinweis[0]).toContain("§ 15 Abs. 4 UStG");
+    expect(hinweis[0]).not.toContain("steht nicht fest");
+  });
+
+  it("setzt den Hinweis der Zeile ohne Position auf das Blatt", async () => {
+    // Derselbe Teilabzug wie oben, hier geht es um den Text des Blattes: Ohne den Hinweis sähe die Zeile wie eine Null aus
+    await beleg("2025-02-10", [betrieblich(1900, 10_000, null)], 5_000);
+
+    const datei = (await aufstellung.arbeitszimmerAufstellungDatei(2025, "2025-12-31"))!;
+    const roh = pdfText(datei.pdf);
+    const blatt = roh.replace(/\s+/g, " ");
+    // Die Zeile steht mit 0,00 € netto und 0,00 € USt im Blatt und trägt ihren Betrag vollständig unter betrieblich
+    const zeile = roh.split("\n").filter((z) => z.includes("AZ-1") && z.includes("E6003101 · 0,00 € netto"));
+    expect(zeile).toHaveLength(1);
+    expect(zeile[0]).toContain("E6003101 · 0,00 € netto · 0,00 € USt");
+    expect(zeile[0]!.trimEnd()).toMatch(/\s9,50\s+0,00$/);
+    // Und das Blatt sagt, warum die Zeile so aussieht: kein Betrag einer Position, die nicht abziehbare Vorsteuer
+    expect(blatt).toContain("stammt der Betrag aus keiner Position des Belegs");
+    expect(blatt).toContain("nicht abziehbare Vorsteuer (§ 15 Abs. 4 UStG)");
+    expect(blatt).toContain("9,50 €");
+    expect(blatt).not.toContain("steht nicht fest, welche Position");
   });
 });

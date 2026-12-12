@@ -58,6 +58,8 @@ In der Jahreserklärung steht an der Anlage EÜR der Abruf **Jahresaufstellung d
 
 Die Zeiträume kommen aus den Monaten, die du beim Buchen der Pauschale angegeben hast; ohne gebuchte Pauschale zeigt das Blatt ein einziges Jahr und sagt das. Aufwendungen aus Monaten, in denen kein Mittelpunkt gebucht ist, stehen in einem eigenen Block. Ein Anteil, der als Miete gebucht ist, steht in der Zeile der Miete und deshalb nicht auf dem Blatt. Der Abruf erscheint, sobald das Jahr Aufwendungen oder eine Pauschale auf dem Arbeitszimmer hat ([#2934](https://github.com/Speicherstadt/haben/issues/2934)).
 
+Trägt eine Buchungszeile einen Betrag, der zu keiner Position des Belegs eindeutig gehört — zwei Positionen mit demselben Betrag ohne Satz im Steuerschlüssel, oder die nicht abziehbare Vorsteuer bei teilweisem Vorsteuerabzug (§ 15 Abs. 4 UStG) —, nennt das Blatt die Zeile in einem Hinweis. Netto und USt stehen dort mit 0,00 €, der gebuchte Betrag steht vollständig unter betrieblich.
+
 ## Fahrten mit dem Privatfahrzeug
 
 Für Fahrten zu Kunden und Terminen und auf Geschäftsreisen gelten diese Kilometersätze nach dem Bundesreisekostengesetz:
