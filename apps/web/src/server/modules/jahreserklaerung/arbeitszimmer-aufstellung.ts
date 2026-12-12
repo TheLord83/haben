@@ -202,8 +202,8 @@ interface Zuordnung {
  *
  * Ohne Satz im Schlüssel entscheidet der Betrag, und er entscheidet nur, wenn er es belegt: genau eine Gruppe trifft ihn
  * genau, oder genau eine liegt im Cent-Spielraum. Zwei Gruppen mit demselben Betrag (etwa 19 % und 0 % nebeneinander unter
- * `keineVSt`) lassen sich aus dem Journal nicht auseinanderhalten; dann bleibt die Zeile leer und das Blatt sagt es, statt
- * dass sie still die erste Gruppe übernimmt (#3000).
+ * `keineVSt`) lassen sich aus dem Journal nicht auseinanderhalten; dann trägt die Zeile keinen dieser Beträge und das Blatt
+ * sagt es, statt dass sie still die erste Gruppe übernimmt (#3000).
  */
 function betraegeDerZeile(beleg: Beleg, zeile: Journalzeile, allein: boolean): Zuordnung {
   if (allein) return { betraege: beleg.ganz, offen: false };
@@ -287,8 +287,9 @@ async function kostenzeilen(year: number, q: Db | Tx): Promise<{ kosten: Aufstel
 
 /**
  * Hinweis auf dem Blatt, wenn der Betrag einer Zeile zu keiner Position eindeutig gehört (#3000): Ohne Satz im Schlüssel
- * tragen dort zwei Positionen denselben Betrag. Netto, Steuer und Privatanteil bleiben in der Zeile leer, der betriebliche
- * Anteil steht unverändert in der Zeile E6003101 — die Summe privat auf dem Blatt ist deshalb zu niedrig, und das steht da.
+ * tragen dort zwei Positionen denselben Betrag. Netto, Steuer und Privatanteil stehen dann mit 0,00 € in der Zeile, weil keine
+ * Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. Die Summe privat auf dem Blatt kann
+ * deshalb zu niedrig sein — sie ist es nicht, wenn die offene Gruppe keine Entnahme hatte.
  */
 function offeneZeilenHinweis(offen: readonly AufstellungKostenzeile[]): string | null {
   if (offen.length === 0) return null;
@@ -299,7 +300,8 @@ function offeneZeilenHinweis(offen: readonly AufstellungKostenzeile[]): string |
   return (
     `Bei ${offen.length === 1 ? "einer Zeile" : `${offen.length} Zeilen`} dieses Blattes steht nicht fest, welche Position des Belegs den Betrag trägt (${stellen.join(", ")}): ` +
     "Ohne Steuersatz im Schlüssel (keineVSt) ergeben dort mehrere Positionen denselben Betrag, und die Buchungszeile allein belegt keine davon. " +
-    "Netto, Steuer und privat bleiben in diesen Zeilen leer; der betriebliche Anteil steht unverändert in der Zeile E6003101, sodass nur die Summe privat auf diesem Blatt zu niedrig ist."
+    "Netto, Steuer und Privatanteil sind in diesen Zeilen mit 0,00 € ausgewiesen, weil keine Zuordnung möglich war; der betriebliche Anteil steht unverändert in der Zeile E6003101. " +
+    "Die Summe privat auf diesem Blatt kann deshalb zu niedrig sein, denn diese Zeilen tragen keinen Privatanteil."
   );
 }
 

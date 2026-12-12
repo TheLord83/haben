@@ -197,6 +197,34 @@ describe.skipIf(!testDatabaseUrl)("Jahresaufstellung Arbeitszimmer je Journalzei
     expect(blatt).toContain("100,00 €");
   });
 
+  it("hält die offene Zeile mit ihren Spaltenwerten und dem berichtigten Hinweis im Blatt fest", async () => {
+    // Derselbe Gleichstand wie oben: Beide Buchungszeilen stehen mit 0,00 € netto und 0,00 € USt im Blatt, ihren betrieblichen
+    // Anteil tragen sie voll. Der Hinweis muss diesen Betrag nennen, statt „leer" zu sagen, und die Summe privat nur noch als
+    // möglicherweise zu niedrig ausgeben (#3000): Ohne Entnahme in der offenen Gruppe ist sie richtig.
+    await sql`update company set kleinunternehmer = true where id = 1`;
+    await beleg("2025-02-10", [betrieblich(1900, 8_403, null), entnahme(1900, 8_403, 1), betrieblich(700, 9_346, null), entnahme(700, 9_346, 3)]);
+
+    const datei = (await aufstellung.arbeitszimmerAufstellungDatei(2025, "2025-12-31"))!;
+    const roh = pdfText(datei.pdf);
+    const blatt = roh.replace(/\s+/g, " ");
+    // Die offene Zeile steht mit ihren Spaltenwerten im Blatt: Netto und USt mit 0,00 €, betrieblich 100,00, privat 0,00
+    const offen = roh.split("\n").filter((z) => z.includes("AZ-1") && z.includes("E6003101 · 0,00 € netto"));
+    expect(offen).toHaveLength(2);
+    for (const z of offen) {
+      expect(z).toContain("E6003101 · 0,00 € netto · 0,00 € USt");
+      expect(z).toContain("50,00 %");
+      expect(z.trimEnd()).toMatch(/\s100,00\s+0,00$/);
+    }
+    // Der betriebliche Anteil und die Summe betrieblich bleiben, wie sie gebucht sind
+    expect(blatt).toContain("Summe Jahr 200,00 0,00");
+    // Der Hinweis nennt den ausgewiesenen Betrag und schwächt die Summe privat ab, statt sie als zu niedrig zu behaupten
+    expect(blatt).toContain("Bei 2 Zeilen dieses Blattes steht nicht fest");
+    expect(blatt).toContain("sind in diesen Zeilen mit 0,00 € ausgewiesen");
+    expect(blatt).toContain("kann deshalb zu niedrig sein");
+    expect(blatt).not.toContain("bleiben in diesen Zeilen leer");
+    expect(blatt).not.toContain("nur die Summe privat auf diesem Blatt zu niedrig");
+  });
+
   it("lässt die 0-%-Zeile nicht die Zahlen der 19-%-Position tragen", async () => {
     // 19 % netto 100,00 und 0 % netto 119,00: beide brutto 119,00 €, beide unter keineVSt (inputTaxCode(0), posting.ts) —
     // der alltägliche Fall, und aus dem Journal nicht entscheidbar (#3000)
