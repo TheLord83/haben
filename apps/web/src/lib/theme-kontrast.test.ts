@@ -8,7 +8,9 @@ import { THEMES } from "./theme.ts";
  * (e2e/barrierefreiheit.spec.ts); die übrigen Farben unterscheiden sich nur in diesen Tokens.
  */
 
-const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/^[ \t]+/gm, "");
 const FARBEN = THEMES.map((theme) => theme.id);
 
 /** Die Deklarationen des ersten Blocks mit genau diesem Selektor am Zeilenanfang, Farb-Tokens wie Eigenschaften */
@@ -293,14 +295,15 @@ describe("Nicht-Text-Kontrast der Themes (WCAG 1.4.11)", () => {
 
   it("die Regeln der getönten Flächen mischen mit denselben Anteilen wie der Test", () => {
     expect(block(":root")["--control-border-flaeche"]).toBe(`color-mix(in srgb, var(--ink) ${RAHMEN_AUF_FLAECHE * 100}%, var(--control-border))`);
-    // „davon privat nach Fläche“ im Belegeditor (#2721) und die Fläche im Dauerbeleg
-    for (const regel of [".position-flaeche > .flaeche-block", ".dauerbeleg-flaeche > .flaeche-block"]) {
-      const flaeche = block(regel);
-      expect(flaeche.background, regel).toBe(`color-mix(in srgb, var(--ink) ${FLAECHE_POSITION * 100}%, var(--surface))`);
-      expect(flaeche["--control-border"], regel).toBe("var(--control-border-flaeche)");
-    }
-    // Die Entnahme nur zum Lesen mit dem blassen Rahmen eines gesperrten Felds, nicht wie ein Feld zum Eintippen
-    expect(block(".flaeche-entnahme > input[readonly]")["border-color"]).toBe("var(--line)");
+    // „davon privat nach Fläche“ im Belegeditor (#2721) und die Fläche im Dauerbeleg: eine Regel für beide (#355)
+    const regel = ":is(.position-flaeche, .dauerbeleg-flaeche-rahmen) > .flaeche-block";
+    const flaeche = block(regel);
+    expect(flaeche.background, regel).toBe(`color-mix(in srgb, var(--ink) ${FLAECHE_POSITION * 100}%, var(--surface))`);
+    expect(flaeche["--control-border"], regel).toBe("var(--control-border-flaeche)");
+    // Die Entnahme nur zum Lesen mit dem blassen Rahmen eines gesperrten Felds, nicht wie ein Feld zum Eintippen; ebenso ein
+    // Wert, den das Formular festlegt (Satz 0 % im Dauerbeleg ohne Steuerausweis)
+    expect(block(".flaeche-entnahme input[readonly]")["border-color"]).toBe("var(--line)");
+    expect(block(".feld-lesen > input[readonly]")["border-color"]).toBe("var(--line)");
   });
 
   // Die Regeln der Felder nehmen den Token wirklich, nicht --line-strong oder --line
@@ -332,6 +335,38 @@ describe("Nicht-Text-Kontrast der Themes (WCAG 1.4.11)", () => {
   it("gesperrte Felder bleiben blasser (1.4.11 nimmt sie aus)", () => {
     expect(block(GESPERRTE_FELDER)["border-color"]).toBe("var(--line)");
   });
+
+  const gesperrteAuswahl = 'input:is([type="checkbox"], [type="radio"]):disabled';
+  it("im Druck und bei erzwungenen Farben zeichnet der Browser die gesperrte Auswahl", () => {
+    expect(css).toContain(`@media screen and (forced-colors: none) {\n${gesperrteAuswahl} {`);
+  });
+
+  // Auch eine gesperrte Auswahl muss ablesbar sein, etwa nach der Buchung der AfA (#3172).
+  it("gesperrte Kästchen und Optionsfelder haben den blassen Rahmen und die Fläche gesperrter Felder", () => {
+    expect(block(gesperrteAuswahl)).toMatchObject({
+      appearance: "none",
+      border: "1px solid var(--line)",
+      "background-color": "var(--ground)",
+      opacity: "1",
+    });
+  });
+
+  it("Haken, Strich und Punkt gesperrter Felder haben eine sichtbare Fläche", () => {
+    // Ohne Grid bleibt das leere ::before inline und damit trotz Breite und Höhe unsichtbar.
+    expect(block(gesperrteAuswahl).display).toBe("inline-grid");
+    for (const auswahl of ['[type="checkbox"]:disabled:checked', '[type="checkbox"]:disabled:indeterminate', '[type="radio"]:disabled:checked']) {
+      const zeichen = block(`input${auswahl}::before`);
+      expect(zeichen).toMatchObject({ content: '""', "background-color": "var(--muted)" });
+      expect(zeichen.width).toMatch(/^[1-9]\d*px$/);
+      expect(zeichen.height).toMatch(/^[1-9]\d*px$/);
+    }
+  });
+  for (const farbe of FARBEN)
+    for (const dunkel of [false, true])
+      it(`${farbe}${dunkel ? " dunkel" : ""}: Haken, Strich und Punkt gesperrter Felder mindestens 3 : 1`, () => {
+        const t = tokens(farbe, dunkel);
+        expect(kontrast(t["--muted"]!, t["--ground"]!)).toBeGreaterThanOrEqual(3);
+      });
 
   // Eine Regel für alle Felder statt einer je Bauteil (#2917). In der Kaskade danach der Fokus, damit der Ring in --accent
   // bleibt, und die gesperrten Felder, die auch mit Fehler blass bleiben; die Kaskade im Browser prüft felder-fehler.spec.ts
